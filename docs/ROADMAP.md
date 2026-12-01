@@ -75,7 +75,7 @@ Legend: **[local]** = runs on any Linux box with Go and Docker. **[lab host]** =
 - Prometheus metrics (RED + saturation): requests, errors, latency histograms, active connections, backend health and in-flight gauges, drain state, retry counts. `/metrics`, `/healthz`, `/readyz`, optional `pprof` on a separate admin port.
 - Grafana dashboards as provisioned JSON in the repo; alert rules (error ratio, p99, no-healthy-backends).
 - Hardening pass: pprof CPU/alloc profiles with a recorded before/after optimization, 30-minute soak test for leaks, slowloris and oversize-header tests, `govulncheck` clean.
-- Baseline comparison against HAProxy or nginx via Docker where the daemon works.
+- Baseline comparison against HAProxy or nginx in Docker.
 
 **Depth**: cardinality control, histogram bucket choice, SLI/SLO definition, reading a flame graph.
 
@@ -84,7 +84,7 @@ Legend: **[local]** = runs on any Linux box with Go and Docker. **[lab host]** =
 ## M6. Lab as code: sites, DNS, firewalls, mTLS, VMs
 
 **Build**
-- Two-tier lab: (a) container/netns version that runs here for fast iteration, (b) real multi-VM version for your machine.
+- Two-tier lab: (a) container/netns version for fast iteration, (b) real multi-VM version on a KVM host.
 - CoreDNS split-horizon: internal vs external answers by client source (`view` plugin), per-site zones, forwarders.
 - nftables per-site rulesets: default-drop, stateful, per-service allow, rate limiting, logging. Syntax-checked with `nft -c`.
 - Vault PKI: offline-style root, intermediate, role with short TTL, issuance and renewal; proxies reload certs via `tls.Config.GetCertificate`/`GetClientCertificate`; mTLS between sites with authorization on the client cert SAN/SPIFFE-style ID.
@@ -112,4 +112,4 @@ Legend: **[local]** = runs on any Linux box with Go and Docker. **[lab host]** =
 ## Order and dependencies
 
 M1 to M5 are sequential and run locally. M6 splits into a container lab (local) and a VM lab (lab host). M7 needs a lab host.
-Checkpoint: after M5 there is a complete, defensible Go project; M6 and M7 add the infrastructure and network-analysis story from the original description.
+Checkpoint: after M5 there is a complete, defensible Go project; M6 and M7 add the infrastructure and network-analysis story.
