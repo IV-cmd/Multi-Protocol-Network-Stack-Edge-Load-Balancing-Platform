@@ -20,6 +20,7 @@ type Config struct {
 	MaxLine      int           // longest accepted command line, bytes
 	IdleTimeout  time.Duration // max wait for the next line
 	WriteTimeout time.Duration // max time to deliver one reply
+	DrainTimeout time.Duration // how long shutdown waits before closing live connections
 	Logger       *slog.Logger
 }
 
@@ -33,8 +34,8 @@ type Server struct {
 }
 
 func New(cfg Config) (*Server, error) {
-	if cfg.MaxConns <= 0 || cfg.MaxLine <= 0 || cfg.IdleTimeout <= 0 || cfg.WriteTimeout <= 0 {
-		return nil, errors.New("tcpsrv: MaxConns, MaxLine and timeouts must be positive")
+	if cfg.MaxConns <= 0 || cfg.MaxLine <= 0 || cfg.IdleTimeout <= 0 || cfg.WriteTimeout <= 0 || cfg.DrainTimeout <= 0 {
+		return nil, errors.New("tcpsrv: limits and timeouts must be positive")
 	}
 	if cfg.Logger == nil {
 		cfg.Logger = slog.Default()
@@ -55,10 +56,19 @@ func (s *Server) ActiveConns() int {
 	return len(s.conns)
 }
 
-// Serve accepts connections until ctx is cancelled. A slot is taken before
-// Accept, so clients beyond MaxConns wait in the kernel backlog.
+// Serve accepts connections until ctx is cancelled, then drains: live
+// connections get DrainTimeout to finish before they are closed.
 func (s *Server) Serve(ctx context.Context) error {
 	defer context.AfterFunc(ctx, func() { s.ln.Close() })()
+	err := s.acceptLoop(ctx)
+	s.ln.Close()
+	s.drain()
+	return err
+}
+
+// acceptLoop takes a slot before Accept, so clients beyond MaxConns wait in
+// the kernel backlog instead of being accepted and refused.
+func (s *Server) acceptLoop(ctx context.Context) error {
 	for {
 		select {
 		case s.sem <- struct{}{}:
@@ -125,6 +135,22 @@ func (s *Server) handle(conn net.Conn) {
 			return
 		}
 	}
+}
+
+func (s *Server) drain() {
+	done := make(chan struct{})
+	go func() { s.wg.Wait(); close(done) }()
+	select {
+	case <-done:
+		return
+	case <-time.After(s.cfg.DrainTimeout):
+	}
+	s.mu.Lock()
+	for c := range s.conns {
+		c.Close()
+	}
+	s.mu.Unlock()
+	<-done
 }
 
 func (s *Server) track(c net.Conn, add bool) {

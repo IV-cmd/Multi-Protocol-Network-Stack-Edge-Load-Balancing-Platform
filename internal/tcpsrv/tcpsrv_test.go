@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -18,11 +19,12 @@ func testConfig() Config {
 		MaxLine:      64,
 		IdleTimeout:  2 * time.Second,
 		WriteTimeout: 2 * time.Second,
+		DrainTimeout: 200 * time.Millisecond,
 		Logger:       slog.New(slog.NewTextHandler(io.Discard, nil)),
 	}
 }
 
-func start(t *testing.T, cfg Config) *Server {
+func listen(t *testing.T, cfg Config) *Server {
 	t.Helper()
 	s, err := New(cfg)
 	if err != nil {
@@ -31,20 +33,31 @@ func start(t *testing.T, cfg Config) *Server {
 	if err := s.Listen(); err != nil {
 		t.Fatal(err)
 	}
-	return serve(t, s)
+	return s
 }
 
-func serve(t *testing.T, s *Server) *Server {
+func start(t *testing.T, cfg Config) *Server {
+	s := listen(t, cfg)
+	serve(t, s)
+	return s
+}
+
+// serve runs s and returns an idempotent stop that cancels it and waits for Serve to return.
+func serve(t *testing.T, s *Server) (stop func()) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- s.Serve(ctx) }()
-	t.Cleanup(func() {
-		cancel()
-		if err := <-done; err != nil {
-			t.Errorf("Serve: %v", err)
-		}
-	})
-	return s
+	var once sync.Once
+	stop = func() {
+		once.Do(func() {
+			cancel()
+			if err := <-done; err != nil {
+				t.Errorf("Serve: %v", err)
+			}
+		})
+	}
+	t.Cleanup(stop)
+	return stop
 }
 
 func dial(t *testing.T, s *Server) *net.TCPConn {
@@ -170,13 +183,7 @@ func (l *flakyListener) Accept() (net.Conn, error) {
 }
 
 func TestAcceptRetriesTemporaryErrors(t *testing.T) {
-	s, err := New(testConfig())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Listen(); err != nil {
-		t.Fatal(err)
-	}
+	s := listen(t, testConfig())
 	fl := &flakyListener{Listener: s.ln}
 	fl.fails.Store(3)
 	s.ln = fl
