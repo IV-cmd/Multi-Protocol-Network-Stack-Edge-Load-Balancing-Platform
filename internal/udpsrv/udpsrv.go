@@ -30,6 +30,8 @@ type Config struct {
 	Logger      *slog.Logger
 }
 
+// Stats counts datagrams read (Received, including oversize), dropped on a full
+// queue (Dropped) and discarded for exceeding MaxDatagram (Oversize).
 type Stats struct{ Received, Dropped, Oversize uint64 }
 
 type packet struct {

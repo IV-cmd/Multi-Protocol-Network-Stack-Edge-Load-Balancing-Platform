@@ -24,7 +24,7 @@ func testConfig() Config {
 	}
 }
 
-func listen(t *testing.T, cfg Config) *Server {
+func listen(t testing.TB, cfg Config) *Server {
 	t.Helper()
 	s, err := New(cfg)
 	if err != nil {
@@ -36,14 +36,14 @@ func listen(t *testing.T, cfg Config) *Server {
 	return s
 }
 
-func start(t *testing.T, cfg Config) *Server {
+func start(t testing.TB, cfg Config) *Server {
 	s := listen(t, cfg)
 	serve(t, s)
 	return s
 }
 
 // serve runs s and returns an idempotent stop that cancels it and waits for Serve to return.
-func serve(t *testing.T, s *Server) (stop func()) {
+func serve(t testing.TB, s *Server) (stop func()) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- s.Serve(ctx) }()
@@ -60,7 +60,7 @@ func serve(t *testing.T, s *Server) (stop func()) {
 	return stop
 }
 
-func dial(t *testing.T, s *Server) *net.TCPConn {
+func dial(t testing.TB, s *Server) *net.TCPConn {
 	t.Helper()
 	c, err := net.Dial("tcp", s.Addr().String())
 	if err != nil {
@@ -131,7 +131,7 @@ func TestSlowReaderIsDropped(t *testing.T) {
 	waitFor(t, func() bool { return s.ActiveConns() == 0 })
 }
 
-func waitFor(t *testing.T, cond func() bool) {
+func waitFor(t testing.TB, cond func() bool) {
 	t.Helper()
 	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
 		if cond() {

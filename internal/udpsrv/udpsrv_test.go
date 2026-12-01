@@ -21,7 +21,7 @@ func testConfig() Config {
 	}
 }
 
-func start(t *testing.T, cfg Config) *Server {
+func start(t testing.TB, cfg Config) *Server {
 	t.Helper()
 	s, err := New(cfg)
 	if err != nil {
@@ -42,7 +42,7 @@ func start(t *testing.T, cfg Config) *Server {
 	return s
 }
 
-func dial(t *testing.T, s *Server) net.Conn {
+func dial(t testing.TB, s *Server) net.Conn {
 	t.Helper()
 	c, err := net.Dial("udp", s.Addr().String())
 	if err != nil {
@@ -53,7 +53,7 @@ func dial(t *testing.T, s *Server) net.Conn {
 	return c
 }
 
-func roundTrip(t *testing.T, c net.Conn, req string) string {
+func roundTrip(t testing.TB, c net.Conn, req string) string {
 	t.Helper()
 	if _, err := c.Write([]byte(req)); err != nil {
 		t.Fatal(err)
@@ -66,7 +66,7 @@ func roundTrip(t *testing.T, c net.Conn, req string) string {
 	return string(buf[:n])
 }
 
-func waitFor(t *testing.T, cond func() bool) {
+func waitFor(t testing.TB, cond func() bool) {
 	t.Helper()
 	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
 		if cond() {
