@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"netstack/internal/lineproto"
+	"netstack/internal/netutil"
 )
 
 // Handler appends the reply for req to dst. It must not keep req after returning.
@@ -24,6 +25,7 @@ type Config struct {
 	Workers     int
 	QueueSize   int // datagrams waiting for a worker; beyond this they are dropped
 	MaxDatagram int // largest datagram served, bytes
+	Sockets     int // sockets sharing the port via SO_REUSEPORT; below 1 means 1
 	Handler     Handler
 	Logger      *slog.Logger
 }
@@ -49,6 +51,7 @@ func New(cfg Config) (*Server, error) {
 	if cfg.Workers <= 0 || cfg.QueueSize <= 0 || cfg.MaxDatagram <= 0 {
 		return nil, errors.New("udpsrv: Workers, QueueSize and MaxDatagram must be positive")
 	}
+	cfg.Sockets = max(cfg.Sockets, 1)
 	if cfg.Handler == nil {
 		cfg.Handler = respond
 	}
@@ -65,13 +68,33 @@ func respond(dst, req []byte) []byte {
 	return out
 }
 
+// Listen binds Sockets sockets; later ones reuse the port the first resolved.
 func (s *Server) Listen() error {
-	pc, err := (&net.ListenConfig{}).ListenPacket(context.Background(), "udp", s.cfg.Addr)
-	if err != nil {
-		return err
+	addr := s.cfg.Addr
+	for range s.cfg.Sockets {
+		c, err := s.listenOne(addr)
+		if err != nil {
+			s.closeSockets()
+			return err
+		}
+		s.conns = append(s.conns, c)
+		addr = c.LocalAddr().String()
 	}
-	s.conns = []*net.UDPConn{pc.(*net.UDPConn)}
 	return nil
+}
+
+// SO_REUSEPORT is set only for multi-socket mode, so a single-socket server
+// still refuses a port someone else holds.
+func (s *Server) listenOne(addr string) (*net.UDPConn, error) {
+	lc := net.ListenConfig{}
+	if s.cfg.Sockets > 1 {
+		lc.Control = netutil.ReusePortControl
+	}
+	pc, err := lc.ListenPacket(context.Background(), "udp", addr)
+	if err != nil {
+		return nil, err
+	}
+	return pc.(*net.UDPConn), nil
 }
 
 func (s *Server) Addr() netip.AddrPort { return s.conns[0].LocalAddr().(*net.UDPAddr).AddrPort() }

@@ -132,6 +132,20 @@ func TestQueueFullDropsWithoutBlocking(t *testing.T) {
 	}
 }
 
+func TestMultiSocketServesManyClients(t *testing.T) {
+	cfg := testConfig()
+	cfg.Sockets = 4
+	s := start(t, cfg)
+	if len(s.conns) != 4 {
+		t.Fatalf("bound %d sockets, want 4", len(s.conns))
+	}
+	for range 64 {
+		if got := roundTrip(t, dial(t, s), "PING"); got != "PONG\n" {
+			t.Fatalf("got %q", got)
+		}
+	}
+}
+
 func TestNewRejectsNonPositiveSizes(t *testing.T) {
 	cfg := testConfig()
 	cfg.Workers = 0
