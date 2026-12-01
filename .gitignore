@@ -1,0 +1,25 @@
+# Go build output and test artifacts
+/bin/
+*.exe
+*.test
+*.out
+coverage.*
+*.prof
+
+# Editors and OS
+.idea/
+.vscode/
+.DS_Store
+
+# Terraform and Ansible local state
+.terraform/
+*.tfstate
+*.tfstate.*
+crash.log
+*.retry
+
+# Secrets and generated certs
+*.pem
+*.key
+.env
+.vault-token
