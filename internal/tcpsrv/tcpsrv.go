@@ -5,6 +5,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net"
 	"sync"
@@ -14,9 +15,10 @@ import (
 )
 
 type Server struct {
-	Idle    time.Duration // longest wait for the next line, and for a reply to be delivered
-	MaxLine int           // longest accepted line, bytes
-	Drain   time.Duration // how long shutdown lets live connections finish before closing them
+	Idle     time.Duration // longest wait for the next line, and for a reply to be delivered
+	MaxLine  int           // longest accepted line, bytes
+	MaxConns int           // concurrent connections served; must be positive
+	Drain    time.Duration // how long shutdown lets live connections finish before closing them
 
 	mu    sync.Mutex
 	conns map[net.Conn]struct{}
@@ -24,19 +26,29 @@ type Server struct {
 
 // Serve accepts connections on ln until ctx is cancelled, then lets live connections finish for up to Drain.
 func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
+	if s.MaxConns < 1 {
+		return errors.New("tcpsrv: MaxConns must be positive")
+	}
 	defer context.AfterFunc(ctx, func() { ln.Close() })()
 	var wg sync.WaitGroup
 	defer s.drain(&wg)
+	slots := make(chan struct{}, s.MaxConns)
 	for {
+		select { // take a slot before Accept: extra clients wait in the kernel backlog
+		case slots <- struct{}{}:
+		case <-ctx.Done():
+			return nil
+		}
 		conn, err := ln.Accept()
 		if err != nil {
+			<-slots
 			if ctx.Err() != nil {
 				return nil
 			}
 			return err
 		}
 		wg.Add(1)
-		go func() { defer wg.Done(); s.handle(conn) }()
+		go func() { defer wg.Done(); defer func() { <-slots }(); s.handle(conn) }()
 	}
 }
 
@@ -58,36 +70,6 @@ func (s *Server) handle(conn net.Conn) {
 			return
 		}
 	}
-}
-
-func (s *Server) track(conn net.Conn, add bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if !add {
-		delete(s.conns, conn)
-		return
-	}
-	if s.conns == nil {
-		s.conns = map[net.Conn]struct{}{}
-	}
-	s.conns[conn] = struct{}{}
-}
-
-// drain waits for the handlers; after Drain it closes whatever is still open.
-func (s *Server) drain(wg *sync.WaitGroup) {
-	done := make(chan struct{})
-	go func() { wg.Wait(); close(done) }()
-	select {
-	case <-done:
-		return
-	case <-time.After(s.Drain):
-	}
-	s.mu.Lock()
-	for c := range s.conns {
-		c.Close()
-	}
-	s.mu.Unlock()
-	<-done
 }
 
 // lines is bufio.ScanLines, except that a final line with no newline is dropped,

@@ -52,21 +52,21 @@ func send(t *testing.T, addr, msg string) string {
 }
 
 func TestServesCommandsUntilQuit(t *testing.T) {
-	addr := start(t, &Server{Idle: time.Second, MaxLine: 64})
+	addr := start(t, &Server{Idle: time.Second, MaxLine: 64, MaxConns: 8})
 	if got := send(t, addr, "PING\nECHO hi\nQUIT\n"); got != "PONG\nhi\nBYE\n" {
 		t.Fatalf("got %q", got)
 	}
 }
 
 func TestIdleConnectionIsClosed(t *testing.T) {
-	addr := start(t, &Server{Idle: 50 * time.Millisecond, MaxLine: 64})
+	addr := start(t, &Server{Idle: 50 * time.Millisecond, MaxLine: 64, MaxConns: 8})
 	if got := send(t, addr, "PIN"); got != "" { // half a line, then silence
 		t.Fatalf("got %q", got)
 	}
 }
 
 func TestOversizeLineIsRejected(t *testing.T) {
-	addr := start(t, &Server{Idle: time.Second, MaxLine: 16})
+	addr := start(t, &Server{Idle: time.Second, MaxLine: 16, MaxConns: 8})
 	if got := send(t, addr, strings.Repeat("a", 64)); got != "" {
 		t.Fatalf("got %q", got)
 	}
@@ -74,7 +74,7 @@ func TestOversizeLineIsRejected(t *testing.T) {
 
 func TestShutdownClosesIdleConnectionsAfterDrain(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
-	addr, done := serve(t, ctx, &Server{Idle: time.Minute, MaxLine: 64, Drain: 100 * time.Millisecond})
+	addr, done := serve(t, ctx, &Server{Idle: time.Minute, MaxLine: 64, MaxConns: 8, Drain: 100 * time.Millisecond})
 	c, err := net.Dial("tcp", addr)
 	if err != nil {
 		t.Fatal(err)
@@ -94,5 +94,35 @@ func TestShutdownClosesIdleConnectionsAfterDrain(t *testing.T) {
 	}
 	if _, err := io.ReadAll(c); errors.Is(err, os.ErrDeadlineExceeded) {
 		t.Fatal("idle connection was left open")
+	}
+}
+
+func TestConnectionsBeyondTheLimitWait(t *testing.T) {
+	addr := start(t, &Server{Idle: time.Second, MaxLine: 64, MaxConns: 1})
+	ping := func() net.Conn {
+		c, err := net.Dial("tcp", addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { c.Close() })
+		io.WriteString(c, "PING\n")
+		return c
+	}
+	first, second := ping(), ping()
+	buf := make([]byte, 8)
+	first.SetReadDeadline(time.Now().Add(time.Second))
+	if n, _ := first.Read(buf); n != 5 {
+		t.Fatal("first client was not served")
+	}
+
+	second.SetReadDeadline(time.Now().Add(200 * time.Millisecond))
+	if _, err := second.Read(buf); !errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Fatalf("second client was served while the server was full: %v", err)
+	}
+
+	first.Close() // frees the slot
+	second.SetReadDeadline(time.Now().Add(3 * time.Second))
+	if n, _ := second.Read(buf); string(buf[:n]) != "PONG\n" {
+		t.Fatalf("second client got %q after a slot freed", buf[:n])
 	}
 }
