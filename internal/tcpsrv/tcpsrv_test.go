@@ -11,22 +11,28 @@ import (
 	"time"
 )
 
-// start serves s on a free port until the test ends, and returns its address.
-func start(t *testing.T, s *Server) string {
+// serve runs s on a free port and reports Serve's result on done.
+func serve(t *testing.T, ctx context.Context, s *Server) (addr string, done <-chan error) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
+	res := make(chan error, 1)
+	go func() { res <- s.Serve(ctx, ln) }()
+	return ln.Addr().String(), res
+}
+
+// start serves s until the test ends, and returns its address.
+func start(t *testing.T, s *Server) string {
 	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- s.Serve(ctx, ln) }()
+	addr, done := serve(t, ctx, s)
 	t.Cleanup(func() {
 		cancel()
 		if err := <-done; err != nil {
 			t.Error(err)
 		}
 	})
-	return ln.Addr().String()
+	return addr
 }
 
 // send writes msg and returns everything the server says before it closes (or resets) the connection.
@@ -63,5 +69,30 @@ func TestOversizeLineIsRejected(t *testing.T) {
 	addr := start(t, &Server{Idle: time.Second, MaxLine: 16})
 	if got := send(t, addr, strings.Repeat("a", 64)); got != "" {
 		t.Fatalf("got %q", got)
+	}
+}
+
+func TestShutdownClosesIdleConnectionsAfterDrain(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	addr, done := serve(t, ctx, &Server{Idle: time.Minute, MaxLine: 64, Drain: 100 * time.Millisecond})
+	c, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	c.SetDeadline(time.Now().Add(3 * time.Second))
+	io.WriteString(c, "PING\n")
+	if n, _ := c.Read(make([]byte, 8)); n != 5 { // the connection is live and tracked
+		t.Fatal("no reply")
+	}
+
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Serve did not return after the drain timeout")
+	}
+	if _, err := io.ReadAll(c); errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Fatal("idle connection was left open")
 	}
 }
