@@ -12,7 +12,7 @@ import (
 )
 
 // serve runs s on a free port and reports Serve's result on done.
-func serve(t *testing.T, ctx context.Context, s *Server) (addr string, done <-chan error) {
+func serve(t testing.TB, ctx context.Context, s *Server) (addr string, done <-chan error) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -23,7 +23,7 @@ func serve(t *testing.T, ctx context.Context, s *Server) (addr string, done <-ch
 }
 
 // start serves s until the test ends, and returns its address.
-func start(t *testing.T, s *Server) string {
+func start(t testing.TB, s *Server) string {
 	ctx, cancel := context.WithCancel(context.Background())
 	addr, done := serve(t, ctx, s)
 	t.Cleanup(func() {

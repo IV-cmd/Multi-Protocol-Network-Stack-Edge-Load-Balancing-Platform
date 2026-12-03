@@ -7,7 +7,7 @@ import (
 )
 
 // start serves on a free port until the test ends, and returns a client connected to it.
-func start(t *testing.T, maxSize int) net.Conn {
+func start(t testing.TB, maxSize int) net.Conn {
 	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
