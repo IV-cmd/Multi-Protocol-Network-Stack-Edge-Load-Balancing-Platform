@@ -1,11 +1,14 @@
 package httpsrv
 
 import (
+	"context"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestHandler(t *testing.T) {
@@ -30,5 +33,39 @@ func TestHandler(t *testing.T) {
 		if resp.StatusCode != tc.code || (tc.want != "" && string(got) != tc.want) {
 			t.Errorf("%s: got %d %q", tc.name, resp.StatusCode, got)
 		}
+	}
+}
+
+func TestShutdownFinishesInFlightRequest(t *testing.T) {
+	started := make(chan struct{})
+	slow := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(started)
+		time.Sleep(200 * time.Millisecond)
+		io.WriteString(w, "done")
+	})
+	ln, _ := net.Listen("tcp", "127.0.0.1:0")
+	ctx, cancel := context.WithCancel(context.Background())
+	served := make(chan error, 1)
+	go func() { served <- Serve(ctx, ln, slow, 5*time.Second) }()
+
+	got := make(chan string, 1)
+	go func() {
+		resp, err := http.Post("http://"+ln.Addr().String(), "text/plain", nil)
+		if err != nil {
+			got <- err.Error()
+			return
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		got <- string(b)
+	}()
+	<-started
+	cancel() // shutdown begins while the request is being handled
+
+	if r := <-got; r != "done" {
+		t.Fatalf("in-flight request got %q", r)
+	}
+	if err := <-served; err != nil {
+		t.Fatal(err)
 	}
 }
