@@ -69,3 +69,26 @@ func TestShutdownFinishesInFlightRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestH2CAndHTTP11ShareAPort(t *testing.T) {
+	ln, _ := net.Listen("tcp", "127.0.0.1:0")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go Serve(ctx, ln, Handler(), time.Second)
+
+	h2 := &http.Transport{Protocols: new(http.Protocols)}
+	h2.Protocols.SetUnencryptedHTTP2(true)
+	for _, c := range []struct {
+		client *http.Client
+		major  int
+	}{{&http.Client{}, 1}, {&http.Client{Transport: h2}, 2}} {
+		resp, err := c.client.Post("http://"+ln.Addr().String(), "text/plain", strings.NewReader("PING"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.ProtoMajor != c.major {
+			t.Errorf("got HTTP/%d, want HTTP/%d", resp.ProtoMajor, c.major)
+		}
+	}
+}
