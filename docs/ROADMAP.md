@@ -1,7 +1,7 @@
 # Roadmap
 
 Multi-protocol network stack and edge load-balancing platform in Go.
-Each milestone is a separate, reviewable increment that leaves `main` green.
+Each step is a separate, reviewable increment that leaves `main` green.
 
 ## Working rules
 
