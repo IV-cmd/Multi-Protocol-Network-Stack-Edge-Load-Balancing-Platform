@@ -16,8 +16,8 @@ See [docs/ROADMAP.md](docs/ROADMAP.md) for the breakdown.
 ## Run
 
 ```bash
-go run ./cmd/netstackd        # TCP :9000, UDP :9001
-bash scripts/demo.sh          # sends PING over both and checks a clean shutdown
+go run ./cmd/netstackd        # TCP :9000, UDP :9001, HTTP :9002 (HTTP/1.1 and h2c)
+bash scripts/demo.sh          # sends PING over each and checks a clean shutdown
 go test -race ./...
 ```
 
@@ -36,6 +36,15 @@ Round trip over loopback, one client, median of five runs on a 4 vCPU VM (client
 go test -run '^$' -bench . -benchmem -count=5 ./internal/tcpsrv ./internal/udpsrv
 ```
 
+50 concurrent HTTP requests over one connection, 10 ms of work each, median of five runs:
+
+| | time for all 50 |
+|---|---|
+| HTTP/1.1 | 520 ms |
+| h2c | 11.8 ms |
+
+HTTP/1.1 handles one request at a time per connection; h2c runs them as parallel streams. `go test -run '^$' -bench Concurrent -count=5 ./internal/httpsrv`
+
 ## Status
 
-TCP and UDP servers done. Next: HTTP and gRPC services.
+TCP, UDP and HTTP (HTTP/1.1 and h2c) servers done. Next: gRPC.
