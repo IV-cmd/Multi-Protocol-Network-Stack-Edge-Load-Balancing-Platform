@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Starts netstackd, sends PING over TCP and UDP, then checks a clean SIGTERM shutdown.
+# Starts netstackd, sends PING over TCP, UDP and HTTP, then checks a clean SIGTERM shutdown.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 go build -o bin/netstackd ./cmd/netstackd
-bin/netstackd -tcp 127.0.0.1:9000 -udp 127.0.0.1:9001 2>/dev/null &
+bin/netstackd -tcp 127.0.0.1:9000 -udp 127.0.0.1:9001 -http 127.0.0.1:9002 2>/dev/null &
 pid=$!
 trap 'kill $pid 2>/dev/null || true' EXIT
 sleep 0.5
@@ -19,6 +19,9 @@ echo PING >&4
 reply=$(timeout 2 head -c 5 <&4) # head reads the whole datagram; bash read takes one byte per recv and truncates it
 echo "udp: ${reply%$'\n'}"
 exec 4>&-
+
+echo "http/1.1: $(curl -s -d PING 127.0.0.1:9002)"
+echo "h2c: $(curl -s --http2-prior-knowledge -d PING 127.0.0.1:9002)"
 
 kill -TERM $pid
 wait $pid
