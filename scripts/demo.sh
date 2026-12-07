@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Starts netstackd, sends PING over TCP, UDP, HTTP and the proxy, then checks a clean SIGTERM shutdown.
+# Starts netstackd, sends PING over TCP, UDP, HTTP and both proxies, then checks a clean SIGTERM shutdown.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 go build -o bin/netstackd ./cmd/netstackd
-bin/netstackd -tcp 127.0.0.1:9000 -udp 127.0.0.1:9001 -http 127.0.0.1:9002 -proxy 127.0.0.1:9100 -backends 127.0.0.1:9000 2>/dev/null &
+bin/netstackd -tcp 127.0.0.1:9000 -udp 127.0.0.1:9001 -http 127.0.0.1:9002 -proxy 127.0.0.1:9100 -backends 127.0.0.1:9000 -l7 127.0.0.1:9200 -l7-backends 127.0.0.1:9002 2>/dev/null &
 pid=$!
 trap 'kill $pid 2>/dev/null || true' EXIT
 sleep 0.5
@@ -28,6 +28,8 @@ echo PING >&5
 read -r -t 2 reply <&5
 echo "proxy: $reply"
 exec 5>&-
+
+echo "l7: $(curl -s -d PING 127.0.0.1:9200)"
 
 kill -TERM $pid
 wait $pid
