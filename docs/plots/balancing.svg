@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="228" font-family="sans-serif" font-size="13">
+<rect width="760" height="228" fill="#fff"/>
+<text x="16" y="26" font-weight="bold" font-size="15" fill="#222">Peak concurrent connections per backend, uneven lifetimes</text>
+<text x="16" y="44" fill="#666" font-size="12">unit: connections</text>
+<text x="212" y="74" text-anchor="end" fill="#222">round-robin, backend 1</text>
+<rect x="220" y="56" width="43.0" height="26" fill="#c53"/>
+<text x="269.0" y="74" fill="#222">1</text>
+<text x="212" y="112" text-anchor="end" fill="#222">round-robin, backend 2</text>
+<rect x="220" y="94" width="430.0" height="26" fill="#c53"/>
+<text x="656.0" y="112" fill="#222">10</text>
+<text x="212" y="150" text-anchor="end" fill="#222">least-conn, backend 1</text>
+<rect x="220" y="132" width="258.0" height="26" fill="#2a7"/>
+<text x="484.0" y="150" fill="#222">6</text>
+<text x="212" y="188" text-anchor="end" fill="#222">least-conn, backend 2</text>
+<rect x="220" y="170" width="215.0" height="26" fill="#2a7"/>
+<text x="441.0" y="188" fill="#222">5</text>
+</svg>
