@@ -19,6 +19,8 @@ func (p *Proxy) Handle(client net.Conn) {
 	for _, b := range p.Pool.Candidates() {
 		backend, err := net.DialTimeout("tcp", b.Addr, p.DialTimeout)
 		if err == nil {
+			b.Active.Add(1)
+			defer b.Active.Add(-1)
 			relay(client, backend)
 			return
 		}

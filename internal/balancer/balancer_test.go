@@ -18,3 +18,14 @@ func TestCandidatesRotate(t *testing.T) {
 		}
 	}
 }
+
+func TestLeastConnPrefersTheIdleBackend(t *testing.T) {
+	p := NewPool([]string{"busy", "idle"})
+	p.LeastConn = true
+	p.backends[0].Active.Store(5)
+	for range 4 { // rotation alone would alternate; counts must win
+		if got := p.Candidates()[0].Addr; got != "idle" {
+			t.Fatalf("first choice %q", got)
+		}
+	}
+}

@@ -1,15 +1,20 @@
 // Package balancer chooses which backend gets the next connection.
 package balancer
 
-import "sync/atomic"
+import (
+	"slices"
+	"sync/atomic"
+)
 
 type Backend struct {
-	Addr string
+	Addr   string
+	Active atomic.Int64 // connections being relayed right now
 }
 
 type Pool struct {
-	backends []*Backend
-	next     atomic.Uint64
+	LeastConn bool // order by fewest active connections instead of plain rotation
+	backends  []*Backend
+	next      atomic.Uint64
 }
 
 func NewPool(addrs []string) *Pool {
@@ -20,14 +25,17 @@ func NewPool(addrs []string) *Pool {
 	return p
 }
 
-// Candidates lists every backend in the order to try them: round-robin, so the
-// first choice moves on by one each call and the rest are the fallbacks.
+// Candidates lists every backend in the order to try them. Round-robin rotates the first
+// choice by one each call; with LeastConn that rotation only breaks ties between equal counts.
 func (p *Pool) Candidates() []*Backend {
 	n := len(p.backends)
 	start := int(p.next.Add(1) % uint64(n))
 	out := make([]*Backend, 0, n)
 	for i := range n {
 		out = append(out, p.backends[(start+i)%n])
+	}
+	if p.LeastConn { // counts may shift while sorting; the order is a hint, not a lock
+		slices.SortStableFunc(out, func(a, b *Backend) int { return int(a.Active.Load() - b.Active.Load()) })
 	}
 	return out
 }
