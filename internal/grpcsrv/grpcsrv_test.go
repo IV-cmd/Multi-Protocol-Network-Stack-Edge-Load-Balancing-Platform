@@ -3,12 +3,14 @@ package grpcsrv
 import (
 	"context"
 	"net"
+	"strings"
 	"testing"
 	"time"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/wrapperspb"
 )
@@ -30,9 +32,7 @@ func dial(t *testing.T, s *grpc.Server) *grpc.ClientConn {
 }
 
 func TestReply(t *testing.T) {
-	s := grpc.NewServer()
-	Register(s)
-	conn := dial(t, s)
+	conn := dial(t, New())
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 
@@ -46,9 +46,7 @@ func TestReply(t *testing.T) {
 }
 
 func TestCountStopsWhenClientGivesUp(t *testing.T) {
-	s := grpc.NewServer()
-	Register(s)
-	conn := dial(t, s)
+	conn := dial(t, New())
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
 
@@ -68,5 +66,20 @@ func TestCountStopsWhenClientGivesUp(t *testing.T) {
 	}
 	if status.Code(err) != codes.DeadlineExceeded {
 		t.Errorf("stream ended with %v", err)
+	}
+}
+
+func TestHealthAndSizeLimit(t *testing.T) {
+	conn := dial(t, New())
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+
+	h, err := grpc_health_v1.NewHealthClient(conn).Check(ctx, &grpc_health_v1.HealthCheckRequest{})
+	if err != nil || h.Status != grpc_health_v1.HealthCheckResponse_SERVING {
+		t.Errorf("health: %v, %v", h, err)
+	}
+	err = conn.Invoke(ctx, "/netstack.Lines/Reply", wrapperspb.String(strings.Repeat("a", 5000)), new(wrapperspb.StringValue))
+	if status.Code(err) != codes.ResourceExhausted {
+		t.Errorf("oversize message: got %v", err)
 	}
 }

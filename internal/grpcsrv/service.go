@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/health"
+	"google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
 	"netstack/internal/lineproto"
@@ -22,8 +24,18 @@ var desc = grpc.ServiceDesc{
 
 const tick = 10 * time.Millisecond
 
-// Register adds the Lines service to s.
-func Register(s *grpc.Server) { s.RegisterService(&desc, nil) }
+// Register adds the Lines service and the standard health service to s.
+func Register(s *grpc.Server) {
+	s.RegisterService(&desc, nil)
+	grpc_health_v1.RegisterHealthServer(s, health.NewServer()) // reports SERVING for the whole server
+}
+
+// New returns a server that refuses messages over 4 KiB, like the other servers' line limit.
+func New() *grpc.Server {
+	s := grpc.NewServer(grpc.MaxRecvMsgSize(4096))
+	Register(s)
+	return s
+}
 
 func reply(_ any, _ context.Context, decode func(any) error, _ grpc.UnaryServerInterceptor) (any, error) {
 	in := new(wrapperspb.StringValue)
