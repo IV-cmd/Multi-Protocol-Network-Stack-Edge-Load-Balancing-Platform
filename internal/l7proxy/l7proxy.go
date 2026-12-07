@@ -2,6 +2,7 @@
 package l7proxy
 
 import (
+	"crypto/tls"
 	"errors"
 	"net"
 	"net/http"
@@ -11,13 +12,19 @@ import (
 	"netstack/internal/balancer"
 )
 
-func Handler(pool *balancer.Pool) http.Handler {
+// Handler forwards to the pool over plain HTTP, or over HTTPS when tlsCfg is set.
+func Handler(pool *balancer.Pool, tlsCfg *tls.Config) http.Handler {
+	scheme := "http"
+	if tlsCfg != nil {
+		scheme = "https"
+	}
 	return &httputil.ReverseProxy{
 		Rewrite: func(r *httputil.ProxyRequest) {
-			r.Out.URL.Scheme, r.Out.URL.Host, r.Out.Host = "http", "backend", "" // host is chosen per attempt below
+			r.Out.URL.Scheme, r.Out.URL.Host, r.Out.Host = scheme, "backend", "" // host is chosen per attempt below
 			r.SetXForwarded()                                                    // replaces any X-Forwarded-* the client sent
 		},
 		Transport: failover{pool, &http.Transport{
+			TLSClientConfig:       tlsCfg,
 			DialContext:           (&net.Dialer{Timeout: 2 * time.Second}).DialContext,
 			ResponseHeaderTimeout: 10 * time.Second,
 			MaxIdleConnsPerHost:   32,

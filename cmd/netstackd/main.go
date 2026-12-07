@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"flag"
 	"log"
@@ -15,6 +16,7 @@ import (
 	"netstack/internal/grpcsrv"
 	"netstack/internal/httpsrv"
 	"netstack/internal/metrics"
+	"netstack/internal/mtls"
 	"netstack/internal/tcpsrv"
 	"netstack/internal/udpsrv"
 )
@@ -30,6 +32,9 @@ func main() {
 	l7Addr := flag.String("l7", "", "HTTP reverse proxy listen address (off when empty)")
 	l7Backends := flag.String("l7-backends", "", "reverse proxy backends, comma-separated host:port")
 	adminAddr := flag.String("admin", "127.0.0.1:9090", "metrics and health listen address (off when empty)")
+	certFile := flag.String("cert", "", "certificate for mutual TLS: the HTTP server requires client certificates, the L7 proxy uses it towards its backends")
+	keyFile := flag.String("key", "", "private key for -cert")
+	caFile := flag.String("ca", "", "CA that must have signed every peer certificate")
 	maxConns := flag.Int("max-conns", 1024, "max concurrent TCP connections")
 	flag.Parse()
 
@@ -47,6 +52,13 @@ func main() {
 	hln, err := net.Listen("tcp", *httpAddr)
 	if err != nil {
 		log.Fatal(err)
+	}
+	var tlsCfg *tls.Config
+	if *certFile != "" {
+		if tlsCfg, err = mtls.Config(*certFile, *keyFile, *caFile); err != nil {
+			log.Fatal(err)
+		}
+		hln = tls.NewListener(hln, tlsCfg)
 	}
 	gln, err := net.Listen("tcp", *grpcAddr)
 	if err != nil {
@@ -73,7 +85,7 @@ func main() {
 		go func() { proxyDone <- serveProxy(ctx, pln, *backends, *lb == "least-conn", *maxConns, reg); stop() }()
 	}
 
-	l7Done := startL7(ctx, stop, *l7Addr, *l7Backends, reg)
+	l7Done := startL7(ctx, stop, *l7Addr, *l7Backends, reg, tlsCfg)
 	adminDone := startAdmin(ctx, stop, *adminAddr, reg)
 
 	httpDone := make(chan error, 1)

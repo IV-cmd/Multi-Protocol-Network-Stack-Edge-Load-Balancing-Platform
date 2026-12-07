@@ -1,6 +1,8 @@
 package l7proxy
 
 import (
+	"crypto/tls"
+	"crypto/x509"
 	"fmt"
 	"io"
 	"net"
@@ -31,7 +33,7 @@ func TestForwardsAndReplacesClientForwardedFor(t *testing.T) {
 		fmt.Fprintf(w, "%s %s xff=%s", r.Method, r.URL.Path, r.Header.Get("X-Forwarded-For"))
 	}))
 	defer up.Close()
-	proxy := httptest.NewServer(Handler(balancer.NewPool([]string{up.Listener.Addr().String()})))
+	proxy := httptest.NewServer(Handler(balancer.NewPool([]string{up.Listener.Addr().String()}), nil))
 	defer proxy.Close()
 
 	// a client-supplied X-Forwarded-For is not trusted; the proxy states who it really saw
@@ -45,7 +47,7 @@ func TestBadGatewayWhenBackendIsDown(t *testing.T) {
 	ln, _ := net.Listen("tcp", "127.0.0.1:0")
 	addr := ln.Addr().String()
 	ln.Close()
-	proxy := httptest.NewServer(Handler(balancer.NewPool([]string{addr})))
+	proxy := httptest.NewServer(Handler(balancer.NewPool([]string{addr}), nil))
 	defer proxy.Close()
 	if code, _ := get(t, proxy.URL); code != 502 {
 		t.Errorf("got %d, want 502", code)
@@ -58,11 +60,23 @@ func TestFailsOverToTheNextBackend(t *testing.T) {
 	ln.Close()
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "live") }))
 	defer up.Close()
-	proxy := httptest.NewServer(Handler(balancer.NewPool([]string{dead, up.Listener.Addr().String()})))
+	proxy := httptest.NewServer(Handler(balancer.NewPool([]string{dead, up.Listener.Addr().String()}), nil))
 	defer proxy.Close()
 	for range 4 { // round-robin starts on the dead one every other request
 		if code, body := get(t, proxy.URL); code != 200 || body != "live" {
 			t.Fatalf("got %d %q", code, body)
 		}
+	}
+}
+
+func TestSpeaksTLSToBackendsWhenGivenAConfig(t *testing.T) {
+	up := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "secure") }))
+	defer up.Close()
+	trust := x509.NewCertPool()
+	trust.AddCert(up.Certificate())
+	proxy := httptest.NewServer(Handler(balancer.NewPool([]string{up.Listener.Addr().String()}), &tls.Config{RootCAs: trust}))
+	defer proxy.Close()
+	if code, body := get(t, proxy.URL); code != 200 || body != "secure" {
+		t.Errorf("got %d %q", code, body)
 	}
 }

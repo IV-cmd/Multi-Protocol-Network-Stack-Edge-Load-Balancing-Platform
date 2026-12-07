@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"log"
 	"net"
 	"strings"
@@ -33,7 +34,7 @@ func newPool(ctx context.Context, backends string) *balancer.Pool {
 }
 
 // startL7 serves the HTTP reverse proxy when addr is set. A dead proxy stops the whole process.
-func startL7(ctx context.Context, stop func(), addr, backends string, reg *metrics.Registry) <-chan error {
+func startL7(ctx context.Context, stop func(), addr, backends string, reg *metrics.Registry, tlsCfg *tls.Config) <-chan error {
 	done := make(chan error, 1)
 	if addr == "" {
 		done <- nil
@@ -49,7 +50,7 @@ func startL7(ctx context.Context, stop func(), addr, backends string, reg *metri
 	log.Printf("l7 proxying %s -> %s", ln.Addr(), backends)
 	pool := newPool(ctx, backends)
 	reg.Up("l7", pool)
-	h := reg.Track("netstack_l7", l7proxy.Handler(pool))
+	h := reg.Track("netstack_l7", l7proxy.Handler(pool, tlsCfg))
 	go func() { done <- httpsrv.Serve(ctx, ln, h, 10*time.Second); stop() }()
 	return done
 }
