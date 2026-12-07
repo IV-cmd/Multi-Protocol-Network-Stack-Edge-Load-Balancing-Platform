@@ -54,28 +54,24 @@ Legend: **[local]** = runs on any Linux box with Go and Docker.
 
 ## L7 reverse proxy
 
-**Build** (`internal/l7proxy`, reuses balancer, pool, health from the L4 proxy)
-- `httputil.ReverseProxy` with `Rewrite` (not the legacy `Director`): correct `X-Forwarded-*`/`Forwarded`, hop-by-hop header stripping, request ID.
-- Tuned `http.Transport` per backend (idle conns, `MaxConnsPerHost`, response-header timeout), h2c upstream support.
-- Streaming and flush (SSE), WebSocket upgrade passthrough, gRPC passthrough with trailers intact.
-- Retries only for idempotent methods with a bounded retry budget; passive outlier ejection (consecutive 5xx); HTTP health checks (`/healthz`), draining shared with the L4 proxy.
-- Path/host routing table.
+**Build** (`internal/l7proxy`, reuses the balancer and its health checks)
+- `httputil.ReverseProxy` with `Rewrite`: sets `X-Forwarded-For`, strips hop-by-hop headers, 502 when no backend answers.
+- A transport whose dial picks from `balancer.Pool.Candidates()`, so failover and health ejection work as in the L4 proxy.
+- Served with `httpsrv.Serve`, so timeouts and drain on shutdown are shared. Streaming and upgrades come from `ReverseProxy` itself.
 
-**Depth**: request smuggling and header normalization, why retries need budgets (retry storms), connection reuse and head-of-line effects, body replay limits.
+**Depth**: L4 vs L7 trade-offs, why the proxy must rewrite headers, connection reuse to backends.
 
-**Done when**: conformance tests for hop-by-hop and smuggling edge cases, fuzz on routing and header handling, chaos test (kill backend mid-request), ADR on retry policy. **[local]**
+**Done when**: tests for headers, failover and 502 pass under `-race`; overhead vs a direct request measured. **[local]**
 
-## Observability and hardening
+## Observability
 
 **Build**
-- Prometheus metrics (RED + saturation): requests, errors, latency histograms, active connections, backend health and in-flight gauges, drain state, retry counts. `/metrics`, `/healthz`, `/readyz`, optional `pprof` on a separate admin port.
-- Grafana dashboards as provisioned JSON in the repo; alert rules (error ratio, p99, no-healthy-backends).
-- Hardening pass: pprof CPU/alloc profiles with a recorded before/after optimization, 30-minute soak test for leaks, slowloris and oversize-header tests, `govulncheck` clean.
-- Baseline comparison against HAProxy or nginx in Docker.
+- `/metrics` in Prometheus text format, written by hand: requests and errors per proxy, active connections and up/down per backend.
+- `docker compose` file with Prometheus and Grafana and one provisioned dashboard.
 
-**Depth**: cardinality control, histogram bucket choice, SLI/SLO definition, reading a flame graph.
+**Depth**: counters vs gauges, why labels must stay few, rate() and what a dashboard should answer.
 
-**Done when**: dashboard screenshot, one measured optimization with numbers, soak test shows flat goroutine and heap. **[local]** for code and metrics, Docker baseline if the daemon runs.
+**Done when**: a test scrapes `/metrics` and checks the values; the dashboard loads if the Docker daemon runs here. **[local]**
 
 ## mTLS and fault-injection tests
 
@@ -91,5 +87,5 @@ Legend: **[local]** = runs on any Linux box with Go and Docker.
 
 ## Order and out of scope
 
-Stages run in order and all of them run locally. After observability there is a complete, defensible Go project; the mTLS and fault-injection stage hardens it.
+Stages run in order and all of them run locally. Each is meant to stay small enough to read in one sitting.
 Out of scope: the multi-site lab (CoreDNS, nftables, Vault, Terraform, Ansible) and packet-level analysis with `tc netem` and `tcpdump`. They need a lab host with root and KVM, so none of it was run or measured here.
