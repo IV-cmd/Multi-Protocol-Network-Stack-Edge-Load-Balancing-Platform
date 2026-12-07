@@ -3,6 +3,8 @@ package grpcsrv
 
 import (
 	"context"
+	"strconv"
+	"time"
 
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/types/known/wrapperspb"
@@ -15,7 +17,10 @@ var desc = grpc.ServiceDesc{
 	ServiceName: "netstack.Lines",
 	HandlerType: (*any)(nil),
 	Methods:     []grpc.MethodDesc{{MethodName: "Reply", Handler: reply}},
+	Streams:     []grpc.StreamDesc{{StreamName: "Count", Handler: count, ServerStreams: true}},
 }
+
+const tick = 10 * time.Millisecond
 
 // Register adds the Lines service to s.
 func Register(s *grpc.Server) { s.RegisterService(&desc, nil) }
@@ -27,4 +32,23 @@ func reply(_ any, _ context.Context, decode func(any) error, _ grpc.UnaryServerI
 	}
 	out, _ := lineproto.Reply(in.Value)
 	return wrapperspb.String(out), nil
+}
+
+// count streams "1".."n", one per tick, and stops as soon as the client goes away.
+func count(_ any, stream grpc.ServerStream) error {
+	n := new(wrapperspb.Int32Value)
+	if err := stream.RecvMsg(n); err != nil {
+		return err
+	}
+	for i := int32(1); i <= n.Value; i++ {
+		if err := stream.SendMsg(wrapperspb.String(strconv.Itoa(int(i)))); err != nil {
+			return err
+		}
+		select {
+		case <-stream.Context().Done():
+			return stream.Context().Err()
+		case <-time.After(tick):
+		}
+	}
+	return nil
 }
