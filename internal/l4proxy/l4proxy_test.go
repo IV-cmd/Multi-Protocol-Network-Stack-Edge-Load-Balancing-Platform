@@ -8,16 +8,20 @@ import (
 	"time"
 
 	"netstack/internal/balancer"
+	"netstack/internal/fault"
 	"netstack/internal/tcpsrv"
 )
 
 // backend answers every connection with tag, then echoes what it reads until the client half-closes.
-func backend(t *testing.T, tag string) string {
+func backend(t *testing.T, tag string) string { return faulty(t, tag, 0) }
+
+func faulty(t *testing.T, tag string, cutAfter int) string {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
+	ln = fault.Listener(ln, cutAfter)
 	t.Cleanup(func() { ln.Close() })
 	go func() {
 		for {
@@ -82,5 +86,19 @@ func TestFailsOverPastDeadBackend(t *testing.T) {
 		if got := through(t, addr, "x"); got != "B:x" {
 			t.Errorf("got %q", got)
 		}
+	}
+}
+
+func TestBackendCutMidReplyEndsCleanlyAndFreesTheCount(t *testing.T) {
+	p := proxyFor(faulty(t, "A:", 5))
+	addr := serve(t, p)
+	if got := through(t, addr, "hello world"); got != "A:hel" {
+		t.Errorf("got %q, want only the 5 bytes sent before the cut", got)
+	}
+	for i := 0; p.Pool.Backends()[0].Active.Load() != 0; i++ {
+		if i > 100 {
+			t.Fatal("connection count never returned to 0: the relay leaked")
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
