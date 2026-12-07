@@ -16,10 +16,12 @@ See [docs/ROADMAP.md](docs/ROADMAP.md) for the breakdown.
 ## Run
 
 ```bash
-go run ./cmd/netstackd        # TCP :9000, UDP :9001, HTTP :9002 (HTTP/1.1 and h2c)
+go run ./cmd/netstackd        # TCP :9000, UDP :9001, HTTP :9002 (HTTP/1.1 and h2c), gRPC :9003
 bash scripts/demo.sh          # sends PING over each and checks a clean shutdown
 go test -race ./...
 ```
+
+gRPC has a unary `Reply`, a streaming `Count` and the standard health service; messages over 4 KiB are rejected.
 
 The protocol is one command per line (TCP) or datagram (UDP): `PING` replies `PONG`, `ECHO <text>` replies `<text>`, `QUIT` replies `BYE` and closes a TCP connection.
 
@@ -31,6 +33,8 @@ Round trip over loopback, one client, median of five runs on a 4 vCPU VM (client
 |---|---|---|
 | TCP, persistent connection | 4,573 | 2 |
 | UDP | 4,181 | 4 |
+| HTTP/1.1 POST, keep-alive | 70,858 | 80 |
+| gRPC unary | 112,500 | 187 |
 
 ```bash
 go test -run '^$' -bench . -benchmem -count=5 ./internal/tcpsrv ./internal/udpsrv
@@ -47,4 +51,4 @@ HTTP/1.1 handles one request at a time per connection; h2c runs them as parallel
 
 ## Status
 
-TCP, UDP and HTTP (HTTP/1.1 and h2c) servers done. Next: gRPC.
+TCP, UDP, HTTP (HTTP/1.1 and h2c) and gRPC servers done. Next: an L4 TCP proxy.
