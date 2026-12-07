@@ -14,6 +14,7 @@ import (
 
 	"netstack/internal/grpcsrv"
 	"netstack/internal/httpsrv"
+	"netstack/internal/metrics"
 	"netstack/internal/tcpsrv"
 	"netstack/internal/udpsrv"
 )
@@ -28,6 +29,7 @@ func main() {
 	lb := flag.String("lb", "round-robin", "proxy balancing: round-robin or least-conn")
 	l7Addr := flag.String("l7", "", "HTTP reverse proxy listen address (off when empty)")
 	l7Backends := flag.String("l7-backends", "", "reverse proxy backends, comma-separated host:port")
+	adminAddr := flag.String("admin", "127.0.0.1:9090", "metrics and health listen address (off when empty)")
 	maxConns := flag.Int("max-conns", 1024, "max concurrent TCP connections")
 	flag.Parse()
 
@@ -52,6 +54,7 @@ func main() {
 	}
 	log.Printf("listening tcp=%s udp=%s http=%s grpc=%s", ln.Addr(), pc.LocalAddr(), hln.Addr(), gln.Addr())
 
+	reg := &metrics.Registry{}
 	grpcDone := make(chan error, 1)
 	go func() { grpcDone <- grpcsrv.Serve(ctx, gln, 10*time.Second); stop() }()
 
@@ -67,10 +70,11 @@ func main() {
 			log.Fatal(err)
 		}
 		log.Printf("proxying %s -> %s (%s)", pln.Addr(), *backends, *lb)
-		go func() { proxyDone <- serveProxy(ctx, pln, *backends, *lb == "least-conn", *maxConns); stop() }()
+		go func() { proxyDone <- serveProxy(ctx, pln, *backends, *lb == "least-conn", *maxConns, reg); stop() }()
 	}
 
-	l7Done := startL7(ctx, stop, *l7Addr, *l7Backends)
+	l7Done := startL7(ctx, stop, *l7Addr, *l7Backends, reg)
+	adminDone := startAdmin(ctx, stop, *adminAddr, reg)
 
 	httpDone := make(chan error, 1)
 	go func() { httpDone <- httpsrv.Serve(ctx, hln, httpsrv.Handler(), 10*time.Second); stop() }()
@@ -81,7 +85,7 @@ func main() {
 	tcp := &tcpsrv.Server{Idle: 30 * time.Second, MaxLine: 4096, MaxConns: *maxConns, Drain: 10 * time.Second}
 	err = tcp.Serve(ctx, ln)
 	pc.Close()
-	if err := errors.Join(err, <-udpDone, <-httpDone, <-grpcDone, <-proxyDone, <-l7Done); err != nil {
+	if err := errors.Join(err, <-udpDone, <-httpDone, <-grpcDone, <-proxyDone, <-l7Done, <-adminDone); err != nil {
 		log.Fatal(err)
 	}
 }

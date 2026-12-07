@@ -30,6 +30,7 @@ echo "proxy: $reply"
 exec 5>&-
 
 echo "l7: $(curl -s -d PING 127.0.0.1:9200)"
+echo "metrics: $(curl -s 127.0.0.1:9090/metrics | grep '^netstack_l7_requests_total')"
 
 kill -TERM $pid
 wait $pid

@@ -11,13 +11,16 @@ import (
 	"netstack/internal/httpsrv"
 	"netstack/internal/l4proxy"
 	"netstack/internal/l7proxy"
+	"netstack/internal/metrics"
 	"netstack/internal/tcpsrv"
 )
 
 // serveProxy forwards TCP from ln to the comma-separated backends until ctx ends.
-func serveProxy(ctx context.Context, ln net.Listener, backends string, leastConn bool, maxConns int) error {
+func serveProxy(ctx context.Context, ln net.Listener, backends string, leastConn bool, maxConns int, reg *metrics.Registry) error {
 	pool := newPool(ctx, backends)
 	pool.LeastConn = leastConn
+	reg.Up("l4", pool)
+	reg.Active("l4", pool)
 	p := &l4proxy.Proxy{Pool: pool, DialTimeout: 2 * time.Second}
 	return (&tcpsrv.Server{MaxConns: maxConns, Drain: 10 * time.Second, Handle: p.Handle}).Serve(ctx, ln)
 }
@@ -30,7 +33,7 @@ func newPool(ctx context.Context, backends string) *balancer.Pool {
 }
 
 // startL7 serves the HTTP reverse proxy when addr is set. A dead proxy stops the whole process.
-func startL7(ctx context.Context, stop func(), addr, backends string) <-chan error {
+func startL7(ctx context.Context, stop func(), addr, backends string, reg *metrics.Registry) <-chan error {
 	done := make(chan error, 1)
 	if addr == "" {
 		done <- nil
@@ -44,9 +47,9 @@ func startL7(ctx context.Context, stop func(), addr, backends string) <-chan err
 		log.Fatal(err)
 	}
 	log.Printf("l7 proxying %s -> %s", ln.Addr(), backends)
-	go func() {
-		done <- httpsrv.Serve(ctx, ln, l7proxy.Handler(newPool(ctx, backends)), 10*time.Second)
-		stop()
-	}()
+	pool := newPool(ctx, backends)
+	reg.Up("l7", pool)
+	h := reg.Track("netstack_l7", l7proxy.Handler(pool))
+	go func() { done <- httpsrv.Serve(ctx, ln, h, 10*time.Second); stop() }()
 	return done
 }
