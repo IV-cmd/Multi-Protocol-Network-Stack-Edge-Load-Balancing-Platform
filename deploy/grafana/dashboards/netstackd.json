@@ -1,0 +1,6 @@
+{"title":"netstackd","uid":"netstackd","schemaVersion":39,"refresh":"5s","time":{"from":"now-15m","to":"now"},
+ "panels":[
+  {"id":1,"type":"timeseries","title":"L7 requests per second","gridPos":{"x":0,"y":0,"w":8,"h":8},"fieldConfig":{"defaults":{"unit":"reqps"},"overrides":[]},"targets":[{"expr":"rate(netstack_l7_requests_total[1m])","legendFormat":"","refId":"A"}]},
+  {"id":2,"type":"timeseries","title":"L7 error ratio (status 500+)","gridPos":{"x":8,"y":0,"w":8,"h":8},"fieldConfig":{"defaults":{"unit":"percentunit"},"overrides":[]},"targets":[{"expr":"rate(netstack_l7_errors_total[1m]) / rate(netstack_l7_requests_total[1m])","legendFormat":"","refId":"A"}]},
+  {"id":3,"type":"timeseries","title":"Backend up (1) or down (0)","gridPos":{"x":16,"y":0,"w":8,"h":8},"fieldConfig":{"defaults":{"unit":"short"},"overrides":[]},"targets":[{"expr":"netstack_backend_up","legendFormat":"{{proxy}} {{addr}}","refId":"A"}]}
+ ]}

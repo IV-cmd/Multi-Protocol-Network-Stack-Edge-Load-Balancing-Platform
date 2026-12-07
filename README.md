@@ -28,6 +28,8 @@ TCP proxy: `go run ./cmd/netstackd -proxy :9100 -backends 127.0.0.1:9000,127.0.0
 
 HTTP reverse proxy: `-l7 :9200 -l7-backends 127.0.0.1:9002` forwards HTTP to the backends with `X-Forwarded-*` set by the proxy, tries the next backend when a connection cannot be opened, and answers 502 when none is reachable. It reuses the TCP probe of the L4 proxy. Not done: retries after a request was sent, routing by path, per-request least-connections.
 
+Metrics: `netstackd` serves `/metrics` (Prometheus text) and `/healthz` on `-admin` (default `127.0.0.1:9090`): L7 requests, 5xx errors and time spent, plus per-backend up/down and, for the L4 proxy, active connections. `docker compose -f deploy/docker-compose.yml up` starts Prometheus (127.0.0.1:9091) and Grafana (127.0.0.1:3000) with a provisioned dashboard. I could not run the compose stack where I built this, so the dashboard is untested.
+
 The protocol is one command per line (TCP) or datagram (UDP): `PING` replies `PONG`, `ECHO <text>` replies `<text>`, `QUIT` replies `BYE` and closes a TCP connection.
 
 ## Results
@@ -44,6 +46,8 @@ Round trip over loopback, one client, median of five runs on a 4 vCPU VM (client
 | TCP echo round trip, through the proxy | 12,423 | 2 |
 | HTTP POST, direct (httptest) | 98,110 | 77 |
 | HTTP POST, through the reverse proxy | 250,726 | 185 |
+| trivial HTTP handler, plain | 932 | 10 |
+| trivial HTTP handler, with request metrics | 1,156 | 11 |
 
 ```bash
 go test -run '^$' -bench . -benchmem -count=5 ./internal/tcpsrv ./internal/udpsrv
@@ -62,4 +66,4 @@ HTTP/1.1 handles one request at a time per connection; h2c runs them as parallel
 
 ## Status
 
-TCP, UDP, HTTP (HTTP/1.1 and h2c), gRPC servers, the L4 TCP proxy and the L7 reverse proxy done. Next: metrics.
+TCP, UDP, HTTP (HTTP/1.1 and h2c), gRPC servers, the L4 TCP proxy, the L7 reverse proxy and metrics done. Next: mTLS to the backends and fault-injection tests.
