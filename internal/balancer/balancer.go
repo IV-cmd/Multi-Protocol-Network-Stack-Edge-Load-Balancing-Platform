@@ -21,6 +21,10 @@ type Pool struct {
 	next      atomic.Uint64
 }
 
+func (b *Backend) Up() bool { return !b.down.Load() }
+
+func (p *Pool) Backends() []*Backend { return p.backends }
+
 func NewPool(addrs []string) *Pool {
 	p := &Pool{}
 	for _, a := range addrs {
