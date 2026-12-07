@@ -1,23 +1,32 @@
-// Package l4proxy forwards raw TCP connections to a backend.
+// Package l4proxy forwards raw TCP connections to the backends of a pool.
 package l4proxy
 
 import (
 	"io"
 	"net"
 	"time"
+
+	"netstack/internal/balancer"
 )
 
 type Proxy struct {
-	Addr        string
+	Pool        *balancer.Pool
 	DialTimeout time.Duration
 }
 
-// Handle relays one client connection to the backend. The caller closes client.
+// Handle relays one client connection to the first backend that accepts it. The caller closes client.
 func (p *Proxy) Handle(client net.Conn) {
-	backend, err := net.DialTimeout("tcp", p.Addr, p.DialTimeout)
-	if err != nil {
-		return // the client sees a closed connection
+	for _, b := range p.Pool.Candidates() {
+		backend, err := net.DialTimeout("tcp", b.Addr, p.DialTimeout)
+		if err == nil {
+			relay(client, backend)
+			return
+		}
 	}
+	// every backend refused: the client sees a closed connection
+}
+
+func relay(client, backend net.Conn) {
 	defer backend.Close()
 	done := make(chan struct{}, 2)
 	go func() { copyThenClose(backend, client); done <- struct{}{} }()

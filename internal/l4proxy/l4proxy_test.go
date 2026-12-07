@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"netstack/internal/balancer"
 	"netstack/internal/tcpsrv"
 )
 
@@ -42,6 +43,10 @@ func serve(t *testing.T, p *Proxy) string {
 	return ln.Addr().String()
 }
 
+func proxyFor(addrs ...string) *Proxy {
+	return &Proxy{Pool: balancer.NewPool(addrs), DialTimeout: 200 * time.Millisecond}
+}
+
 // through sends msg via addr, half-closes, and returns everything the far side sent back.
 func through(t *testing.T, addr, msg string) string {
 	t.Helper()
@@ -61,9 +66,21 @@ func through(t *testing.T, addr, msg string) string {
 }
 
 func TestRelaysBothWaysAndKeepsHalfClose(t *testing.T) {
-	addr := serve(t, &Proxy{Addr: backend(t, "A:"), DialTimeout: time.Second})
+	addr := serve(t, proxyFor(backend(t, "A:")))
 	// the reply must arrive in full even though the client already sent FIN
 	if got := through(t, addr, "hello"); got != "A:hello" {
 		t.Errorf("got %q", got)
+	}
+}
+
+func TestFailsOverPastDeadBackend(t *testing.T) {
+	dead, _ := net.Listen("tcp", "127.0.0.1:0")
+	deadAddr := dead.Addr().String()
+	dead.Close()
+	addr := serve(t, proxyFor(deadAddr, backend(t, "B:")))
+	for range 3 { // whichever backend is tried first, the live one answers
+		if got := through(t, addr, "x"); got != "B:x" {
+			t.Errorf("got %q", got)
+		}
 	}
 }
