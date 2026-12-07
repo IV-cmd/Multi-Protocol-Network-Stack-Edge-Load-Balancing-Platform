@@ -10,7 +10,7 @@ Each step is a separate, reviewable increment that leaves `main` green.
 - Standard library first. Tests with `-race`; CI runs `go vet` and `go test -race`.
 - Numbers in the README come from a command in the repo, not from memory.
 
-Legend: **[local]** = runs on any Linux box with Go and Docker. **[lab host]** = needs root, KVM, `tc` and `tcpdump`.
+Legend: **[local]** = runs on any Linux box with Go and Docker.
 
 ---
 
@@ -77,35 +77,19 @@ Legend: **[local]** = runs on any Linux box with Go and Docker. **[lab host]** =
 
 **Done when**: dashboard screenshot, one measured optimization with numbers, soak test shows flat goroutine and heap. **[local]** for code and metrics, Docker baseline if the daemon runs.
 
-## Lab as code: sites, DNS, firewalls, mTLS, VMs
+## mTLS and fault-injection tests
 
 **Build**
-- Two-tier lab: (a) container/netns version for fast iteration, (b) real multi-VM version on a KVM host.
-- CoreDNS split-horizon: internal vs external answers by client source (`view` plugin), per-site zones, forwarders.
-- nftables per-site rulesets: default-drop, stateful, per-service allow, rate limiting, logging. Syntax-checked with `nft -c`.
-- Vault PKI: offline-style root, intermediate, role with short TTL, issuance and renewal; proxies reload certs via `tls.Config.GetCertificate`/`GetClientCertificate`; mTLS between sites with authorization on the client cert SAN/SPIFFE-style ID.
-- Terraform (libvirt provider, cloud-init) provisions the VMs; Ansible roles configure CoreDNS, nftables, Vault, the Go binaries (systemd units), Prometheus, Grafana.
+- Fault injector for tests: a connection wrapper that delays, cuts or stalls traffic; tests drive both proxies through backend death mid-transfer, slow backends and stalled peers, checking failover, health ejection and drain.
+- mTLS from the proxies to the backends: `crypto/tls` with a required client certificate, a test CA created inside the tests, certificate flags on `netstackd`.
 
-**Depth**: split-horizon trade-offs, PKI hierarchy and revocation vs short-lived certs, rotating certs without dropping connections, idempotent config management.
+**Depth**: what a half-dead peer looks like to a proxy, why timeouts matter more than error handling, what mTLS authenticates and what it does not.
 
-**Done when**: `make lab-up` works end to end for the container version **[local]**; `terraform validate`, `ansible-lint` and a full `terraform apply` on a KVM host **[lab host]**.
-
-## Fault injection and TCP behavior analysis
-
-**Build**
-- `tc netem` scripts for delay, jitter, loss, reordering, duplication, and rate limiting (with `tbf`), applied per interface with clean teardown.
-- Experiment matrix run through the proxies: throughput and tail latency vs loss and RTT; CUBIC vs BBR (`sysctl`); health-check and timeout behavior under degraded links.
-- Capture workflow: `tcpdump` on each hop, `tshark` filters to identify retransmissions, dup-ACKs, fast retransmit vs RTO, zero-window; `ss -ti` snapshots for cwnd, RTT, retrans counters.
-- Compare measured throughput to the Mathis model (`MSS/RTT * 1.22/sqrt(p)`) and explain deviations.
-- Final write-up with plots; a polished README and architecture diagram.
-
-**Depth**: congestion control, loss recovery, bufferbloat, why netem changes what the proxy's timeouts should be.
-
-**Done when**: reproducible `make experiments`, committed pcaps and plots, written analysis. **[lab host]** (needs `tc`, `tcpdump`, root, ideally the VM lab).
+**Done when**: fault tests pass under `-race`, a client without a valid certificate is refused. **[local]**
 
 ---
 
-## Order and dependencies
+## Order and out of scope
 
-The first five stages are sequential and run locally. The lab stage splits into a container lab (local) and a VM lab (lab host). The fault-injection stage needs a lab host.
-Checkpoint: after observability there is a complete, defensible Go project; the lab and fault-injection stages add the infrastructure and network-analysis story.
+Stages run in order and all of them run locally. After observability there is a complete, defensible Go project; the mTLS and fault-injection stage hardens it.
+Out of scope: the multi-site lab (CoreDNS, nftables, Vault, Terraform, Ansible) and packet-level analysis with `tc netem` and `tcpdump`. They need a lab host with root and KVM, so none of it was run or measured here.

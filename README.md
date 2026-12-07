@@ -7,9 +7,10 @@ Planned scope:
 - TCP and UDP servers
 - HTTP/1.1, HTTP/2 cleartext (h2c) and gRPC services, with measured comparisons
 - L4 TCP proxy and L7 reverse proxy with round-robin and least-connections balancing, health checks and connection draining
-- Multi-site lab: CoreDNS split-horizon DNS, nftables firewalls, Vault PKI issued mTLS certificates
-- TCP congestion and retransmission analysis under `tc netem` fault injection, with packet captures
-- Lab provisioning with Terraform (libvirt, cloud-init) and Ansible; Prometheus and Grafana monitoring
+- Prometheus metrics and a Grafana dashboard
+- mTLS from the proxies to the backends, and fault-injection tests (backend death, slow and stalled peers)
+
+Out of scope: a multi-site lab (CoreDNS, nftables, Vault, Terraform, Ansible) and `tc netem` packet analysis, which need a lab host.
 
 See [docs/ROADMAP.md](docs/ROADMAP.md) for the breakdown.
 
