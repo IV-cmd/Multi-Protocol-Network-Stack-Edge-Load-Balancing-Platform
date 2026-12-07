@@ -23,6 +23,8 @@ go test -race ./...
 
 gRPC has a unary `Reply`, a streaming `Count` and the standard health service; messages over 4 KiB are rejected.
 
+TCP proxy: `go run ./cmd/netstackd -proxy :9100 -backends 127.0.0.1:9000,127.0.0.1:9005 -lb least-conn` forwards raw TCP to the backends (`round-robin` is the default), skips backends that fail a TCP connect probe every 2 s, tries the next backend when a dial fails, and finishes live connections for up to 10 s on shutdown. Not done: per-backend drain endpoint, rise/fall health thresholds, idle timeout.
+
 The protocol is one command per line (TCP) or datagram (UDP): `PING` replies `PONG`, `ECHO <text>` replies `<text>`, `QUIT` replies `BYE` and closes a TCP connection.
 
 ## Results
@@ -35,6 +37,8 @@ Round trip over loopback, one client, median of five runs on a 4 vCPU VM (client
 | UDP | 4,181 | 4 |
 | HTTP/1.1 POST, keep-alive | 70,858 | 80 |
 | gRPC unary | 112,500 | 187 |
+| TCP echo round trip, direct | 6,074 | 2 |
+| TCP echo round trip, through the proxy | 12,423 | 2 |
 
 ```bash
 go test -run '^$' -bench . -benchmem -count=5 ./internal/tcpsrv ./internal/udpsrv
@@ -47,8 +51,10 @@ go test -run '^$' -bench . -benchmem -count=5 ./internal/tcpsrv ./internal/udpsr
 | HTTP/1.1 | 520 ms |
 | h2c | 11.8 ms |
 
+Two backends, 20 connections where every second one is held 500 ms: peak concurrent connections per backend was 1 and 10 with round-robin, 6 and 5 with least-connections.
+
 HTTP/1.1 handles one request at a time per connection; h2c runs them as parallel streams. `go test -run '^$' -bench Concurrent -count=5 ./internal/httpsrv`
 
 ## Status
 
-TCP, UDP, HTTP (HTTP/1.1 and h2c) and gRPC servers done. Next: an L4 TCP proxy.
+TCP, UDP, HTTP (HTTP/1.1 and h2c), gRPC servers and the L4 TCP proxy done. Next: an L7 reverse proxy.

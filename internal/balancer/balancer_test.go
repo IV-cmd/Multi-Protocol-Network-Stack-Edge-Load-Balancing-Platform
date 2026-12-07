@@ -1,6 +1,11 @@
 package balancer
 
-import "testing"
+import (
+	"context"
+	"net"
+	"testing"
+	"time"
+)
 
 func TestCandidatesRotate(t *testing.T) {
 	p := NewPool([]string{"a", "b", "c"})
@@ -8,7 +13,7 @@ func TestCandidatesRotate(t *testing.T) {
 	for range 6 {
 		c := p.Candidates()
 		if len(c) != 3 {
-			t.Fatalf("every backend must stay a fallback, got %d", len(c))
+			t.Fatalf("every healthy backend must stay a fallback, got %d", len(c))
 		}
 		first = append(first, c[0].Addr)
 	}
@@ -28,4 +33,32 @@ func TestLeastConnPrefersTheIdleBackend(t *testing.T) {
 			t.Fatalf("first choice %q", got)
 		}
 	}
+}
+
+func TestCheckEjectsDeadBackendAndTakesItBack(t *testing.T) {
+	ln, _ := net.Listen("tcp", "127.0.0.1:0")
+	addr := ln.Addr().String()
+	p := NewPool([]string{addr})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go p.Check(ctx, 10*time.Millisecond, 100*time.Millisecond)
+
+	wait := func(n int) {
+		t.Helper()
+		for i := 0; len(p.Candidates()) != n; i++ {
+			if i > 200 {
+				t.Fatalf("want %d candidates, have %d", n, len(p.Candidates()))
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	wait(1)
+	ln.Close()
+	wait(0) // down: no candidates
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	wait(1) // back up
 }

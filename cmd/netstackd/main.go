@@ -1,4 +1,4 @@
-// Command netstackd serves the line protocol over TCP, UDP, HTTP and gRPC until interrupted.
+// Command netstackd serves the line protocol over TCP, UDP, HTTP and gRPC, and optionally a TCP proxy, until interrupted.
 package main
 
 import (
@@ -23,6 +23,9 @@ func main() {
 	udpAddr := flag.String("udp", ":9001", "UDP listen address")
 	httpAddr := flag.String("http", ":9002", "HTTP listen address (HTTP/1.1 and h2c)")
 	grpcAddr := flag.String("grpc", ":9003", "gRPC listen address")
+	proxyAddr := flag.String("proxy", "", "TCP proxy listen address (off when empty)")
+	backends := flag.String("backends", "", "proxy backends, comma-separated host:port")
+	lb := flag.String("lb", "round-robin", "proxy balancing: round-robin or least-conn")
 	maxConns := flag.Int("max-conns", 1024, "max concurrent TCP connections")
 	flag.Parse()
 
@@ -50,6 +53,21 @@ func main() {
 	grpcDone := make(chan error, 1)
 	go func() { grpcDone <- grpcsrv.Serve(ctx, gln, 10*time.Second); stop() }()
 
+	proxyDone := make(chan error, 1)
+	if *proxyAddr == "" {
+		proxyDone <- nil
+	} else {
+		if *backends == "" || (*lb != "round-robin" && *lb != "least-conn") {
+			log.Fatal("-proxy needs -backends and -lb round-robin|least-conn")
+		}
+		pln, err := net.Listen("tcp", *proxyAddr)
+		if err != nil {
+			log.Fatal(err)
+		}
+		log.Printf("proxying %s -> %s (%s)", pln.Addr(), *backends, *lb)
+		go func() { proxyDone <- serveProxy(ctx, pln, *backends, *lb == "least-conn", *maxConns); stop() }()
+	}
+
 	httpDone := make(chan error, 1)
 	go func() { httpDone <- httpsrv.Serve(ctx, hln, httpsrv.Handler(), 10*time.Second); stop() }()
 
@@ -59,7 +77,7 @@ func main() {
 	tcp := &tcpsrv.Server{Idle: 30 * time.Second, MaxLine: 4096, MaxConns: *maxConns, Drain: 10 * time.Second}
 	err = tcp.Serve(ctx, ln)
 	pc.Close()
-	if err := errors.Join(err, <-udpDone, <-httpDone, <-grpcDone); err != nil {
+	if err := errors.Join(err, <-udpDone, <-httpDone, <-grpcDone, <-proxyDone); err != nil {
 		log.Fatal(err)
 	}
 }
