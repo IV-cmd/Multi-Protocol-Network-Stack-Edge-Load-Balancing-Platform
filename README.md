@@ -26,6 +26,8 @@ gRPC has a unary `Reply`, a streaming `Count` and the standard health service; m
 
 TCP proxy: `go run ./cmd/netstackd -proxy :9100 -backends 127.0.0.1:9000,127.0.0.1:9005 -lb least-conn` forwards raw TCP to the backends (`round-robin` is the default), skips backends that fail a TCP connect probe every 2 s, tries the next backend when a dial fails, and finishes live connections for up to 10 s on shutdown. Not done: per-backend drain endpoint, rise/fall health thresholds, idle timeout.
 
+HTTP reverse proxy: `-l7 :9200 -l7-backends 127.0.0.1:9002` forwards HTTP to the backends with `X-Forwarded-*` set by the proxy, tries the next backend when a connection cannot be opened, and answers 502 when none is reachable. It reuses the TCP probe of the L4 proxy. Not done: retries after a request was sent, routing by path, per-request least-connections.
+
 The protocol is one command per line (TCP) or datagram (UDP): `PING` replies `PONG`, `ECHO <text>` replies `<text>`, `QUIT` replies `BYE` and closes a TCP connection.
 
 ## Results
@@ -40,6 +42,8 @@ Round trip over loopback, one client, median of five runs on a 4 vCPU VM (client
 | gRPC unary | 112,500 | 187 |
 | TCP echo round trip, direct | 6,074 | 2 |
 | TCP echo round trip, through the proxy | 12,423 | 2 |
+| HTTP POST, direct (httptest) | 98,110 | 77 |
+| HTTP POST, through the reverse proxy | 250,726 | 185 |
 
 ```bash
 go test -run '^$' -bench . -benchmem -count=5 ./internal/tcpsrv ./internal/udpsrv
@@ -58,4 +62,4 @@ HTTP/1.1 handles one request at a time per connection; h2c runs them as parallel
 
 ## Status
 
-TCP, UDP, HTTP (HTTP/1.1 and h2c), gRPC servers and the L4 TCP proxy done. Next: an L7 reverse proxy.
+TCP, UDP, HTTP (HTTP/1.1 and h2c), gRPC servers, the L4 TCP proxy and the L7 reverse proxy done. Next: metrics.
