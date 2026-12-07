@@ -1,7 +1,9 @@
 package metrics
 
 import (
+	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -24,5 +26,24 @@ demo_up{addr="b:2"} 0
 `
 	if rec.Body.String() != want {
 		t.Errorf("got:\n%s", rec.Body)
+	}
+}
+
+func TestTrackCountsRequestsAndServerErrors(t *testing.T) {
+	var r Registry
+	h := r.Track("demo", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Path == "/bad" {
+			http.Error(w, "x", http.StatusBadGateway)
+		}
+	}))
+	for _, path := range []string{"/ok", "/bad", "/ok"} {
+		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", path, nil))
+	}
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest("GET", "/metrics", nil))
+	for _, want := range []string{"demo_requests_total 3\n", "demo_errors_total 1\n"} {
+		if !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("missing %q in:\n%s", want, rec.Body)
+		}
 	}
 }
