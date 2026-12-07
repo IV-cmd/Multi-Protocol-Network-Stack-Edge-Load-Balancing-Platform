@@ -83,3 +83,33 @@ func TestHealthAndSizeLimit(t *testing.T) {
 		t.Errorf("oversize message: got %v", err)
 	}
 }
+
+func TestServeStopsAfterDrainEvenWithEndlessStream(t *testing.T) {
+	ln, _ := net.Listen("tcp", "127.0.0.1:0")
+	ctx, cancel := context.WithCancel(context.Background())
+	served := make(chan error, 1)
+	go func() { served <- Serve(ctx, ln, 200*time.Millisecond) }()
+
+	conn, _ := grpc.NewClient(ln.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	defer conn.Close()
+	stream, err := conn.NewStream(context.Background(), &grpc.StreamDesc{ServerStreams: true}, "/netstack.Lines/Count")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stream.SendMsg(wrapperspb.Int32(1 << 30))
+	stream.CloseSend()
+	if err := stream.RecvMsg(new(wrapperspb.StringValue)); err != nil {
+		t.Fatal(err) // the stream is live before shutdown starts
+	}
+
+	start := time.Now()
+	cancel()
+	select {
+	case err := <-served:
+		if err != nil || time.Since(start) > 2*time.Second {
+			t.Errorf("Serve returned %v after %v", err, time.Since(start))
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Serve did not return: graceful stop is stuck on the endless stream")
+	}
+}
